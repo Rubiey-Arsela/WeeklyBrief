@@ -217,6 +217,11 @@ body {
   cursor: pointer;
 }
 .share-link-btn:hover { background: var(--navy-100); }
+.share-status {
+  font-size: 0.75rem;
+  color: var(--navy-600, #0f5d78);
+  font-weight: 600;
+}
 
 /* ---------- Admin Bar ---------- */
 .admin-bar {
@@ -2030,6 +2035,7 @@ body.note-mode .report-body { outline: 2px dashed #d9a441; outline-offset: 6px; 
       <select id="editionSelect" class="edition-select no-print"
               onchange="loadEdition(this.value)" title="Switch edition"></select>
       <button class="share-link-btn no-print" onclick="copyShareLink()" title="Copy a link to this exact edition, tab and sector">&#128279; Share</button>
+      <span class="share-status no-print" id="shareStatus"></span>
       <span class="sep">·</span>
       <span>Malaysia Sector Intelligence</span>
     </div>
@@ -2417,9 +2423,21 @@ function buildShareUrl() {
 
 async function copyShareLink() {
   const url = buildShareUrl();
+  // Feedback goes in the masthead's own #shareStatus, not the Report tab's
+  // #readAloudStatus (that span only exists inside the Report tab-panel,
+  // which is display:none on every other tab — so a click from Executive
+  // Summary/Ask/etc. silently wrote the confirmation into a hidden element
+  // and looked like the button did nothing).
+  const el = document.getElementById('shareStatus');
+  const show = (msg) => {
+    if (!el) return;
+    el.textContent = msg;
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(() => { el.textContent = ''; }, 4000);
+  };
   try {
     await navigator.clipboard.writeText(url);
-    setStatus('Link copied — this opens the same edition, tab and sector.');
+    show('Link copied!');
   } catch (e) {
     prompt('Copy this link:', url);
   }
@@ -2868,28 +2886,23 @@ function jumpToReportItem(sectionIdx, itemIdx) {
 }
 
 /* ---------- Lead-with-what-changed ----------
-   Surfaces, above everything else on the landing tab, the handful of
-   things that are genuinely NEW or DIFFERENT since last week: new/escalated
-   Watch List entries and indicators that moved meaningfully — so an
-   executive scanning for 10 seconds sees what changed before anything
-   else, rather than having to compare this week's full report against
-   last week's from memory. Each row is clickable: watch items jump to the
-   Watch List card below, indicator rows jump to the Indicators tab. */
+   Surfaces, above everything else on the landing tab, the market/indicator
+   moves since last week — so an executive scanning for 10 seconds sees
+   what moved before anything else. This card is deliberately
+   indicator-only: new/escalated/resolved Watch List items already have
+   their own authoritative card lower on this same tab (#watchDelta,
+   rendered by renderSummary()) — duplicating them here just showed the
+   same rows twice. Each row is clickable, jumping to the Indicators tab. */
 function renderWhatChanged() {
   const el = document.getElementById('whatChangedList');
   if (!el) return;
   const rows = [];
 
-  const delta = (currentEdition.delta || []).filter(d => d.status === 'new' || d.status === 'escalated');
-  delta.slice(0, 4).forEach(d => {
-    rows.push({ tag: d.status, label: d.status.toUpperCase(), text: d.title, onclick: `switchTab('summary');document.getElementById('watchDelta').scrollIntoView({behavior:'smooth'});` });
-  });
-
   const indicatorRows = ((currentEdition.indicators || [])[0] || {}).items || [];
   const moved = indicatorRows
     .filter(i => i.dir !== 'flat' && typeof i.change === 'number' && i.change !== 0)
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
-    .slice(0, 3);
+    .slice(0, 5);
   moved.forEach(i => {
     const arrow = i.dir === 'up' ? '▲' : '▼';
     rows.push({
