@@ -73,23 +73,39 @@ function stripTags(html: string): string {
 // so the Indicators table, the Trends cards, and the Ask tab's indicator
 // lookups can never disagree with each other about a week's own numbers.
 
+// Pulse rows routinely annotate the figure with a dating phrase that itself
+// contains a number — "(20 Nov settlement)", "(Jan 2027 contract, 30 Oct
+// close)", or, in a few older editions, an un-parenthesised "...outflow,
+// week ended 2 Oct" — none of which is a second measurement of the
+// quantity. Left in, these dates made countNumbers() see 2+ numbers on
+// almost every row and fall back to the +/-1 placeholder instead of the
+// real diffed magnitude. Strip them before counting/extracting so only the
+// actual measurement number(s) remain.
+function stripDateAnnotations(s: string): string {
+  return (s || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/,?\s*week\s+end(?:ed|ing)\s+\d{1,2}\s+[A-Za-z]+/gi, '')
+}
+
 // Pull the first plain number out of a Pulse row's printed value, e.g.
 // "USD92.57/bbl" -> 92.57, "RM4,141/t" -> 4141, "1,556.51" -> 1556.51,
-// "3.82%" -> 3.82, "4.1138" -> 4.1138. Strips thousands separators before
-// matching so "4,141" isn't read as two numbers.
+// "3.82%" -> 3.82, "4.1138" -> 4.1138. Strips thousands separators and
+// dating annotations before matching so "4,141" isn't read as two numbers
+// and a parenthetical settlement date isn't read as a second one.
 export function firstNumber(s: string): number | null {
-  const cleaned = (s || '').replace(/,(?=\d{3}(?:\D|$))/g, '')
+  const cleaned = stripDateAnnotations(s).replace(/,(?=\d{3}(?:\D|$))/g, '')
   const m = /-?\d+(?:\.\d+)?/.exec(cleaned)
   return m ? parseFloat(m[0]) : null
 }
 
 // A Pulse row's `weekly`/`previous` string is reliable for a single-number
 // diff only when each side reduces to exactly one plain number — rows that
-// print several prices in one cell (fuel: RON95/RON97/diesel) or embed a
-// second number via a date/week-ending phrase must not be diffed naively,
-// since that number is not a second measurement of the same quantity.
+// print several prices in one cell (fuel: RON95/RON97/diesel) must not be
+// diffed naively, since those numbers measure different things. A dating
+// annotation's own number ("20 Nov settlement") is stripped first (see
+// stripDateAnnotations) so it never counts as a second measurement.
 export function countNumbers(s: string): number {
-  const cleaned = (s || '').replace(/,(?=\d{3}(?:\D|$))/g, '')
+  const cleaned = stripDateAnnotations(s).replace(/,(?=\d{3}(?:\D|$))/g, '')
   return (cleaned.match(/-?\d+(?:\.\d+)?/g) || []).length
 }
 
@@ -159,12 +175,23 @@ export function shortIndicatorLabel(label: string): string {
 
 // Words that carry no identifying signal for matching a PDF-printed
 // indicator label (e.g. "Brent Crude (18 Sept settlement)") against another
-// week's label for the same measure — dates, units of time, and generic
-// descriptors that appear across many labels.
+// week's label for the same measure — dates, units of time, contract/
+// settlement jargon, and generic descriptors that appear across many
+// labels. Month abbreviations and contract-cycle words ("contract",
+// "benchmark", "front") are included because two *different* instruments
+// (e.g. Brent Crude and Crude Palm Oil) are frequently quoted against the
+// same settlement date and the same forward contract month in the same
+// edition — without stopping those words, the shared date/contract tokens
+// can outweigh the real (but short) instrument-name overlap and cause
+// bestTokenMatch() to pick the wrong row. See buildTrends()/buildIndicators()
+// below for the confirmed real-world case (W47 Brent vs Crude Palm Oil).
 const LABEL_STOP = new Set([
   'the', 'a', 'an', 'of', 'per', 'at', 'on', 'in', 'for', 'and', 'or',
   'pm', 'am', 'rate', 'price', 'prices', 'index', 'close', 'closing',
-  'settlement', 'sept', 'week', 'weekly', 'previous', 'note', 'bnm', 'ftse',
+  'settlement', 'week', 'weekly', 'previous', 'note', 'bnm', 'ftse',
+  'contract', 'benchmark', 'front', 'published', 'latest',
+  'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug',
+  'sep', 'sept', 'oct', 'nov', 'dec',
 ])
 
 export function labelTokens(s: string): Set<string> {
@@ -180,10 +207,18 @@ export function labelTokens(s: string): Set<string> {
 }
 
 // Generic "best unambiguous token-overlap match" used to pair a PDF-printed
-// label against a list of candidates (either the legacy corpus indicator
-// catalogue, or another edition's own Pulse rows) — only returns a match
-// when it's a strict best (beats any other candidate), so a weak/ambiguous
-// signal is left unmatched rather than risk pairing the wrong series/row.
+// label against a list of candidates drawn from another edition's own Pulse
+// rows. Two safeguards, both required, so a weak/ambiguous signal is left
+// unmatched rather than risk pairing the wrong row/series:
+//  1. strict best — the top score must beat the runner-up, not merely tie it;
+//  2. minimum coverage — the winning overlap must cover a real share
+//     (>= MIN_MATCH_RATIO) of the smaller of the two token sets, not just
+//     one or two incidental shared words (e.g. "crude" alone matching
+//     "Brent Crude" against "Crude Palm Oil", or "palm"+"oil" alone
+//     matching "Crude Palm Oil" against the unrelated "Palm oil closing
+//     stocks" corpus series).
+const MIN_MATCH_RATIO = 0.4
+
 export function bestTokenMatch<T>(
   items: T[],
   getLabel: (item: T) => string,
@@ -191,35 +226,89 @@ export function bestTokenMatch<T>(
 ): T | undefined {
   let best: T | undefined
   let bestScore = 0
+  let bestItemSize = 0
   let runnerUp = 0
   for (const it of items) {
     const itTokens = labelTokens(getLabel(it))
     let overlap = 0
     for (const t of targetTokens) if (itTokens.has(t)) overlap++
-    if (overlap > bestScore) { runnerUp = bestScore; bestScore = overlap; best = it } else if (overlap > runnerUp) runnerUp = overlap
+    if (overlap > bestScore) {
+      runnerUp = bestScore
+      bestScore = overlap
+      best = it
+      bestItemSize = itTokens.size
+    } else if (overlap > runnerUp) {
+      runnerUp = overlap
+    }
   }
-  return bestScore > 0 && bestScore > runnerUp ? best : undefined
+  if (bestScore === 0 || bestScore <= runnerUp) return undefined
+  const denom = Math.min(targetTokens.size, bestItemSize) || 1
+  if (bestScore / denom < MIN_MATCH_RATIO) return undefined
+  return best
 }
 
 // Find the corpus indicator series matching a PDF-printed label — used only
-// for cosmetic metadata now (unit suffix, sparkline history for the
-// Indicators tab's mini trend column), never for this week's own
-// current/prior/change, which always comes from derivePulseChange() above.
+// for cosmetic metadata now (unit suffix, sparkline history for the legacy
+// fallback path), never for this week's own current/prior/change, which
+// always comes from derivePulseChange() above, and never for the live
+// cross-edition avg/history, which comes from matchPulseHistory() below.
+// Deliberately exact/substring-only (no fuzzy token fallback): the corpus
+// catalogue is a small, static, incomplete set seeded from early editions
+// (it has no "Crude Palm Oil price" series at all, only a "Palm oil closing
+// stocks" one, which fuzzy token matching used to confuse — see
+// buildIndicators()'s former bug). A missed cosmetic match is harmless; a
+// wrong one silently prints another instrument's note/unit.
 function findIndicatorSeries(corpus: Corpus, label: string): Corpus['indicators'][number] | undefined {
   const list = corpus.indicators || []
   const exact = list.find((i) => i.label === label)
   if (exact) return exact
 
   const low = label.toLowerCase()
-  const sub = list.find((i) => {
+  return list.find((i) => {
     const l2 = i.label.toLowerCase()
     return low.includes(l2) || l2.includes(low)
   })
-  if (sub) return sub
+}
 
-  const rowTokens = labelTokens(label)
-  if (rowTokens.size === 0) return undefined
-  return bestTokenMatch(list, (ind) => ind.label + ' ' + ind.id.replace(/_/g, ' '), rowTokens)
+// Walk backward through up to five prior editions plus the current one and
+// collect this row's own value from each, matching "the same indicator" by
+// token overlap on the instrument's label (PDF wording for dates/contract
+// months drifts week to week, so exact string matching would miss almost
+// every prior edition). This is the SINGLE shared history builder for both
+// buildIndicators() (4-Wk Avg + sparkline) and buildTrends() (chart series)
+// so the two tabs can never disagree about an indicator's own history.
+function matchPulseHistory(
+  allEditions: Edition[],
+  ed: Edition,
+  row: PulseRow,
+): { points: number[]; weeks: string[] } {
+  const label = row.indicator || ''
+  const { current } = derivePulseChange(row)
+  const targetTokens = labelTokens(label)
+
+  const eds = [...allEditions]
+    .filter((e) => e.date <= ed.date)
+    .sort((a, b) => (a.date < b.date ? -1 : 1))
+  const idx = eds.findIndex((e) => e.id === ed.id)
+  const windowEds = idx === -1 ? [ed] : eds.slice(Math.max(0, idx - 5), idx + 1)
+
+  const points: number[] = []
+  const weeks: string[] = []
+  for (const histEd of windowEds) {
+    if (histEd.id === ed.id) {
+      if (countNumbers(current) === 1) {
+        const v = firstNumber(current)
+        if (v !== null) { points.push(v); weeks.push(histEd.id) }
+      }
+      continue
+    }
+    const match = bestTokenMatch(histEd.pulse || [], (r) => r.indicator || '', targetTokens)
+    if (match && countNumbers(match.weekly || '') === 1) {
+      const v = firstNumber(match.weekly || '')
+      if (v !== null) { points.push(v); weeks.push(histEd.id) }
+    }
+  }
+  return { points, weeks }
 }
 
 export function buildSections(ed: Edition): ViewSection[] {
@@ -254,16 +343,20 @@ export function buildSections(ed: Edition): ViewSection[] {
   return order.map((s) => ({ title: s, items: groups[s] }))
 }
 
-export function buildIndicators(corpus: Corpus, ed: Edition): PulseGroup[] {
+export function buildIndicators(corpus: Corpus, allEditions: Edition[], ed: Edition): PulseGroup[] {
   const rows: PulseViewItem[] = []
   for (const row of ed.pulse || []) {
     const label = row.indicator || ''
-    // Sparkline history and the "source" footnote still draw on the corpus
-    // series when a match is found (it's the only place a multi-point
-    // history lives) — but this week's own current/prior/change/arrow
-    // NEVER come from that possibly-stale series; see derivePulseChange().
+    // The sparkline history and 4-Wk Avg come from this indicator's OWN
+    // live cross-edition values (matchPulseHistory — the same builder
+    // buildTrends() uses), never from the legacy static corpus series,
+    // which is small, incomplete and frozen as of 2026-09-18 and was the
+    // source of the stale/wrong averages reported against live data (e.g.
+    // a KLCI average far from the live current value). findIndicatorSeries
+    // is now used only for the "source" footnote (exact/substring match
+    // only, see its comment) — never for numeric history.
     const ind = findIndicatorSeries(corpus, label)
-    const history: number[] = ind ? (ind.series || []).map((p) => p.value) : []
+    const { points: history } = matchPulseHistory(allEditions, ed, row)
     const avg = history.length ? Math.round((history.reduce((a, b) => a + b, 0) / history.length) * 100) / 100 : null
 
     const { current, prior, change, dir } = derivePulseChange(row)
@@ -313,38 +406,23 @@ export function buildIndicators(corpus: Corpus, ed: Edition): PulseGroup[] {
 // reflects its own data instead of a frozen snapshot from whichever week
 // last touched the corpus.
 export function buildTrends(corpus: Corpus, allEditions: Edition[], ed: Edition): TrendView[] {
-  const eds = [...allEditions]
-    .filter((e) => e.date <= ed.date)
-    .sort((a, b) => (a.date < b.date ? -1 : 1))
-  const idx = eds.findIndex((e) => e.id === ed.id)
-  const windowEds = idx === -1 ? [ed] : eds.slice(Math.max(0, idx - 5), idx + 1)
-
   const out: TrendView[] = []
   for (const row of ed.pulse || []) {
     const label = row.indicator || ''
     if (!label) continue
     const { current, prior, change, dir } = derivePulseChange(row)
-    const targetTokens = labelTokens(label)
 
-    const points: number[] = []
-    const weeks: string[] = []
-    for (const histEd of windowEds) {
-      if (histEd.id === ed.id) {
-        if (countNumbers(current) === 1) {
-          const v = firstNumber(current)
-          if (v !== null) { points.push(v); weeks.push(histEd.id) }
-        }
-        continue
-      }
-      const match = bestTokenMatch(histEd.pulse || [], (r) => r.indicator || '', targetTokens)
-      if (match && countNumbers(match.weekly || '') === 1) {
-        const v = firstNumber(match.weekly || '')
-        if (v !== null) { points.push(v); weeks.push(histEd.id) }
-      }
-    }
+    // Same shared cross-edition history builder buildIndicators() uses, so
+    // the Trends chart and the Indicators 4-Wk Avg/sparkline can never
+    // disagree about this indicator's own points.
+    const { points, weeks } = matchPulseHistory(allEditions, ed, row)
 
     // Unit suffix only — cosmetic metadata from the legacy corpus catalogue,
-    // never used for the actual current/prior/change numbers above.
+    // never used for the actual current/prior/change numbers above. Only
+    // appended when `current` doesn't already end in that unit text (the
+    // PDF-printed value is often already unit-suffixed, e.g. "USD96.57/bbl"
+    // already carries "USD/bbl" worth of unit — appending ind.unit again
+    // produced the reported "USD96.57/bbl USD/bbl" duplication).
     const ind = findIndicatorSeries(corpus, label)
     const curN = firstNumber(current)
     const priN = firstNumber(prior)
@@ -353,7 +431,9 @@ export function buildTrends(corpus: Corpus, allEditions: Edition[], ed: Edition)
       : null
     const verb = dir === 'up' ? 'rose' : dir === 'down' ? 'fell' : 'held steady'
     const pctText = pct !== null ? ` (${pct >= 0 ? '+' : ''}${pct}%)` : ''
-    const unitSuffix = ind?.unit ? ` ${ind.unit}` : ''
+    const unitRaw = (ind?.unit || '').trim()
+    const alreadyHasUnit = unitRaw && current.toLowerCase().includes(unitRaw.toLowerCase().replace(/\s+/g, ''))
+    const unitSuffix = unitRaw && !alreadyHasUnit ? ` ${unitRaw}` : ''
     const headline = `${shortIndicatorLabel(label)} ${verb}${pctText} to ${current}${unitSuffix} this week, from ${prior} previously.`
     const context = [headline, row.implication || ''].filter(Boolean).join(' ')
 
@@ -384,20 +464,32 @@ export function buildTrends(corpus: Corpus, allEditions: Edition[], ed: Edition)
 function formatWatchLine(raw: string): string {
   const text = (raw || '').trim()
   if (!text) return text
-  const m = /\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d{1,2}\s+[A-Za-z]{3,9})\b/.exec(text)
+  // Capture an optional leading "on"/"by" together with the date so both are
+  // removed as one unit — a watch line can read "...due by Mon 30 Nov." or
+  // "...meet on Sun 29 Nov to discuss..." and the connector word must go
+  // with its date, not survive dangling mid-sentence ("due by ."/"meet on
+  // to discuss..."), which is what happened when only the date itself was
+  // removed and the old cleanup regexes only caught "on"/"by" when it was
+  // immediately before a comma, period, or end of string — not before a
+  // following word like "to".
+  const m = /\b(?:(?:on|by)\s+)?((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+\d{1,2}\s+[A-Za-z]{3,9})\b/.exec(text)
   if (!m) return text
 
   const datePart = m[1]
+  const fullMatch = m[0]
   const idx = m.index
-  let rest = text.slice(0, idx) + text.slice(idx + datePart.length)
+  let rest = text.slice(0, idx) + text.slice(idx + fullMatch.length)
   rest = rest
-    // Remove a now-dangling "on" left right before the punctuation that
+    // Remove a now-dangling "on"/"by" left right before the punctuation that
     // used to follow the date (e.g. "published on , the first" -> "published, the first").
-    .replace(/\s+on\s*,/g, ',')
-    .replace(/\s+on\s*\./g, '.')
-    .replace(/\s+on\s*$/g, '')
+    // Kept as a safety net for any date phrase the leading-connector capture
+    // above didn't absorb (e.g. a different connector word).
+    .replace(/\s+(?:on|by)\s*,/g, ',')
+    .replace(/\s+(?:on|by)\s*\./g, '.')
+    .replace(/\s+(?:on|by)\s*$/g, '')
     .replace(/\s+,/g, ',')
     .replace(/,\s*,/g, ',')
+    .replace(/\s+\./g, '.')
     .replace(/\s{2,}/g, ' ')
     .trim()
     .replace(/^,\s*/, '')
@@ -454,7 +546,7 @@ export function viewModel(corpus: Corpus, allEditions: Edition[], ed: Edition): 
     structural: ed.structural || '',
     beyond: ed.beyond || '',
     sections: buildSections(ed),
-    indicators: buildIndicators(corpus, ed),
+    indicators: buildIndicators(corpus, allEditions, ed),
     trends: buildTrends(corpus, allEditions, ed),
     delta,
     carry_forward: carry,
