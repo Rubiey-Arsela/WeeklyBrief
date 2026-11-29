@@ -167,8 +167,16 @@ export function ask(
   // Indicator lookup — a number answers a number question. Always reads
   // the matched edition's OWN pulse row via derivePulseChange(), never the
   // legacy static corpus.indicators series, so this can't disagree with
-  // the Indicators tab for the same week.
+  // the Indicators tab for the same week. The match itself is a weak
+  // single-token substring test (qtok.some(...)), deliberately loose so a
+  // short indicator-only question like "Brent?" still resolves — but that
+  // looseness means it can fire on a token the query only incidentally
+  // shares with an unrelated indicator label, which previously got padded
+  // onto an already-answered question unconditionally. See `indicatorRow`/
+  // `indicatorRelevant` below for how this is now gated before use.
   let indicatorAnswer: string | null = null
+  let indicatorRow: Edition['pulse'][number] | null = null
+  let indicatorEdLabel = ''
   if (lockedEd) {
     const indEds = searchAll ? pool : [lockedEd]
     for (const ed of indEds) {
@@ -179,6 +187,8 @@ export function ask(
         indicatorAnswer =
           `<strong>${shortIndicatorLabel(match.indicator)}</strong> is ${current} in ${ed.label} (${ed.id}), ` +
           `up from ${prior} the week before.<br><br>${match.implication || ''}`
+        indicatorRow = match
+        indicatorEdLabel = `${ed.label} (${ed.id})`
         sources.push({ ref: 'Pulse', text: `${match.indicator} — ${ed.id} Weekly Pulse`, edition: ed.id })
         break
       }
@@ -214,6 +224,35 @@ export function ask(
       `<strong>In brief:</strong> ${topItem.headline} ` +
       `(${topItem.grade || 'Neutral'}${!searchAll ? '' : `, ${topEd.label}`}).`
     parts.push(leadSentence)
+
+    // The indicator lookup above runs independently of item scoring and is
+    // a deliberately loose single-token substring match (see its comment),
+    // so it can latch onto a Pulse row that has nothing to do with the
+    // question actually answered above (e.g. asking about DRB-HICOM
+    // matching Net Foreign Flow on an incidental shared word) — appending
+    // its full paragraph unconditionally used to read as unrelated padding
+    // tacked onto a correct, already-complete answer. Only fold it in as
+    // supporting detail when it shares real signal with what was actually
+    // answered (the top item's own entity/headline tokens); otherwise
+    // surface it as a short, clearly separate "related" pointer rather
+    // than inline padding, per the preferred fix: answer the question,
+    // then offer the related item as its own link.
+    if (indicatorAnswer && indicatorRow) {
+      const topItemTokens = new Set(tokens(`${topItem.headline || ''} ${topItem.summary || ''}`))
+      const indTokens = labelTokens(indicatorRow.indicator || '')
+      let overlap = 0
+      for (const t of indTokens) if (topItemTokens.has(t)) overlap++
+      if (overlap > 0) {
+        parts.push(indicatorAnswer)
+      } else {
+        parts.push(
+          `<span style="color:var(--slate-500);font-size:0.875rem;">Related: ` +
+          `<strong>${shortIndicatorLabel(indicatorRow.indicator)}</strong> — ${indicatorEdLabel} Weekly Pulse ` +
+          `(see the Indicators tab).</span>`,
+        )
+      }
+    }
+    indicatorAnswer = null // handled above either way — don't repeat below
   } else if (indicatorAnswer) {
     parts.push(`<strong>In brief:</strong> ${indicatorAnswer}`)
     indicatorAnswer = null // already shown as the lead, don't repeat below

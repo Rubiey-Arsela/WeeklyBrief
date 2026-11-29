@@ -343,6 +343,20 @@ export function buildSections(ed: Edition): ViewSection[] {
   return order.map((s) => ({ title: s, items: groups[s] }))
 }
 
+// Truncate a footnote at a word boundary near `max` chars, never mid-word —
+// a plain slice(0, 90) cut sentences like "...pressures sukuk and treasury
+// yields" to "...pressures sukuk and" and "...narrowed sharply to RM 160.3
+// mn for the week ended..." to "...narrowed sharply to RM 160.3 mn for the",
+// both of which read as truncated mid-sentence rather than a deliberately
+// short footnote.
+function truncateAtWord(s: string, max: number): string {
+  if (!s || s.length <= max) return s
+  const cut = s.slice(0, max)
+  const lastSpace = cut.lastIndexOf(' ')
+  const safe = lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut
+  return safe.replace(/[.,;:\s]+$/, '') + '…'
+}
+
 export function buildIndicators(corpus: Corpus, allEditions: Edition[], ed: Edition): PulseGroup[] {
   const rows: PulseViewItem[] = []
   for (const row of ed.pulse || []) {
@@ -368,7 +382,7 @@ export function buildIndicators(corpus: Corpus, allEditions: Edition[], ed: Edit
       dir,
       avg: avg === null ? '—' : avg,
       history,
-      source: (ind?.note || '').slice(0, 90),
+      source: truncateAtWord(ind?.note || '', 90),
       implication: row.implication || '',
     })
   }
@@ -388,7 +402,7 @@ export function buildIndicators(corpus: Corpus, allEditions: Edition[], ed: Edit
         dir: dirFromChange(change),
         avg: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100,
         history: vals,
-        source: (ind.note || '').slice(0, 90),
+        source: truncateAtWord(ind.note || '', 90),
         implication: '',
       })
     }
@@ -419,10 +433,13 @@ export function buildTrends(corpus: Corpus, allEditions: Edition[], ed: Edition)
 
     // Unit suffix only — cosmetic metadata from the legacy corpus catalogue,
     // never used for the actual current/prior/change numbers above. Only
-    // appended when `current` doesn't already end in that unit text (the
-    // PDF-printed value is often already unit-suffixed, e.g. "USD96.57/bbl"
-    // already carries "USD/bbl" worth of unit — appending ind.unit again
-    // produced the reported "USD96.57/bbl USD/bbl" duplication).
+    // appended when `current`, with its own number removed, doesn't already
+    // contain that unit text. The PDF-printed value is often already
+    // unit-suffixed with the unit split around the number, e.g.
+    // "USD96.57/bbl" already carries all of "USD/bbl" (just with "96.57"
+    // in the middle) — a plain substring check on the whole string missed
+    // this and appended the unit again, producing the reported
+    // "USD96.57/bbl USD/bbl" duplication.
     const ind = findIndicatorSeries(corpus, label)
     const curN = firstNumber(current)
     const priN = firstNumber(prior)
@@ -432,7 +449,8 @@ export function buildTrends(corpus: Corpus, allEditions: Edition[], ed: Edition)
     const verb = dir === 'up' ? 'rose' : dir === 'down' ? 'fell' : 'held steady'
     const pctText = pct !== null ? ` (${pct >= 0 ? '+' : ''}${pct}%)` : ''
     const unitRaw = (ind?.unit || '').trim()
-    const alreadyHasUnit = unitRaw && current.toLowerCase().includes(unitRaw.toLowerCase().replace(/\s+/g, ''))
+    const currentBare = current.replace(/-?[\d,]+(?:\.\d+)?/g, '').replace(/\s+/g, '').toLowerCase()
+    const alreadyHasUnit = unitRaw && currentBare.includes(unitRaw.replace(/\s+/g, '').toLowerCase())
     const unitSuffix = unitRaw && !alreadyHasUnit ? ` ${unitRaw}` : ''
     const headline = `${shortIndicatorLabel(label)} ${verb}${pctText} to ${current}${unitSuffix} this week, from ${prior} previously.`
     const context = [headline, row.implication || ''].filter(Boolean).join(' ')

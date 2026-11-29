@@ -3,6 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Disables iOS Safari's automatic data-detection styling (dotted
+     underline + tap-to-interact) on things that look like a date, phone
+     number, or address — Watch List lines are deliberately led with a
+     date ("Mon 30 Nov: Malakoff's third-quarter results are due...") and
+     without this, iOS wraps that date in its own non-removable
+     underline/link affordance that does nothing when tapped, which reads
+     exactly like a dead link. -->
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
 <title>Maida Vale — Weekly Brief</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -2452,7 +2460,15 @@ function switchTab(tab, opts) {
   document.getElementById(`tab-${tab}`).classList.add('active');
   if (isReading) stopReadAloud();
   trackActivity('view_tab', tab);
-  if (!opts || !opts.skipUrl) setUrlState({ tab });
+  // setUrlState() only ever touches the keys it's given, so a `q` written
+  // while on the Search tab otherwise survives in the address bar after
+  // switching to any other tab (e.g. "...?tab=summary&q=PTP") even though
+  // nothing on a non-search tab reads or acts on it — the address bar then
+  // looks like a working, term-scoped link when copied or shared, but
+  // opening it highlights/searches nothing. Scrub it on every tab that
+  // isn't Search so the visible URL only ever carries state a page
+  // actually uses.
+  if (!opts || !opts.skipUrl) setUrlState({ tab, q: tab === 'search' ? undefined : null });
   if (tab === 'report') requestAnimationFrame(updateReadingProgress);
 }
 
