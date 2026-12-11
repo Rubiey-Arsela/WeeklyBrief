@@ -213,6 +213,7 @@ body {
   cursor: pointer;
 }
 .edition-select option { color: var(--slate-800); background: #fff; }
+.share-wrap { position: relative; display: inline-block; }
 .share-link-btn {
   background: var(--navy-50);
   color: var(--navy-800);
@@ -230,6 +231,50 @@ body {
   color: var(--navy-600, #0f5d78);
   font-weight: 600;
 }
+.share-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 200;
+  background: var(--white);
+  border: var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.14);
+  min-width: 200px;
+  padding: 6px;
+}
+.share-menu.open { display: block; }
+.share-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: var(--slate-800);
+  font-size: 0.8125rem;
+  text-align: left;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  text-decoration: none;
+}
+.share-menu-item:hover { background: var(--navy-50); }
+.share-menu-item .sm-icon {
+  flex-shrink: 0;
+  width: 18px;
+  text-align: center;
+  font-size: 0.9375rem;
+}
+.share-menu-item.sm-whatsapp .sm-icon { color: #25D366; }
+.share-menu-item.sm-facebook .sm-icon { color: #1877F2; }
+.share-menu-item.sm-linkedin .sm-icon { color: #0A66C2; }
+.share-menu-item.sm-telegram .sm-icon { color: #26A5E4; }
+.share-menu-item.sm-email .sm-icon { color: var(--slate-500); }
+.share-menu-item.sm-copy .sm-icon { color: var(--slate-500); }
+.share-menu-sep { height: 1px; background: var(--slate-100); margin: 4px 2px; }
 
 /* ---------- Admin Bar ---------- */
 .admin-bar {
@@ -1952,10 +1997,19 @@ body.note-mode .report-body { outline: 2px dashed #d9a441; outline-offset: 6px; 
 }
 
 /* ========================================================================
-   ARCHIVE SEARCH TAB — search across every loaded edition, distinct from
-   the current-edition-locked Ask tab.
+   ARCHIVE SEARCH — folded into the bottom of the Ask tab: a plain keyword
+   lookup across every loaded edition, distinct from the current-edition-
+   locked Ask question-answering above it.
    ======================================================================== */
-.search-container { max-width: var(--content-width); margin: 0 auto; }
+.search-container { max-width: var(--content-width); margin: var(--space-xl) auto 0; padding-top: var(--space-lg); border-top: var(--border); }
+.ask-search-heading {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate-500);
+  margin-bottom: var(--space-md);
+}
 .search-input-row { display: flex; gap: var(--space-sm); margin-bottom: var(--space-lg); }
 .search-input {
   flex: 1;
@@ -2042,7 +2096,18 @@ body.note-mode .report-body { outline: 2px dashed #d9a441; outline-offset: 6px; 
       <span class="sep no-print">·</span>
       <select id="editionSelect" class="edition-select no-print"
               onchange="loadEdition(this.value)" title="Switch edition"></select>
-      <button class="share-link-btn no-print" onclick="copyShareLink()" title="Copy a link to this exact edition, tab and sector">&#128279; Share</button>
+      <div class="share-wrap no-print">
+        <button class="share-link-btn" onclick="toggleShareMenu(event)" title="Share this exact edition, tab and sector">&#128279; Share</button>
+        <div class="share-menu" id="shareMenu">
+          <button class="share-menu-item sm-whatsapp" onclick="shareVia('whatsapp')"><span class="sm-icon">&#9743;</span> WhatsApp</button>
+          <button class="share-menu-item sm-telegram" onclick="shareVia('telegram')"><span class="sm-icon">&#9992;</span> Telegram</button>
+          <button class="share-menu-item sm-linkedin" onclick="shareVia('linkedin')"><span class="sm-icon">in</span> LinkedIn</button>
+          <button class="share-menu-item sm-facebook" onclick="shareVia('facebook')"><span class="sm-icon">f</span> Facebook</button>
+          <button class="share-menu-item sm-email" onclick="shareVia('email')"><span class="sm-icon">&#9993;</span> Email</button>
+          <div class="share-menu-sep"></div>
+          <button class="share-menu-item sm-copy" onclick="shareVia('copy')"><span class="sm-icon">&#128279;</span> Copy link</button>
+        </div>
+      </div>
       <span class="share-status no-print" id="shareStatus"></span>
       <span class="sep">·</span>
       <span>Malaysia Sector Intelligence</span>
@@ -2084,9 +2149,6 @@ body.note-mode .report-body { outline: 2px dashed #d9a441; outline-offset: 6px; 
     </button>
     <button class="tab-btn" data-tab="ask" onclick="switchTab('ask')">
       Ask
-    </button>
-    <button class="tab-btn" data-tab="search" onclick="switchTab('search')">
-      Search Archive
     </button>
     <button class="tab-btn" data-tab="trends" onclick="switchTab('trends')">
       Trends
@@ -2254,18 +2316,19 @@ body.note-mode .report-body { outline: 2px dashed #d9a441; outline-offset: 6px; 
           Select a question above or type your own. Every answer is sourced — no generated content.
         </div>
       </div>
-    </div>
-  </section>
 
-  <!-- ============ SEARCH ARCHIVE ============ -->
-  <section class="tab-panel" id="tab-search">
-    <div class="search-container">
-      <div class="search-input-row">
-        <input type="text" class="search-input" id="searchInput" placeholder="Search every loaded edition — e.g. &quot;Brent&quot;, &quot;PTP&quot;, &quot;Proton&quot;…" onkeydown="if(event.key==='Enter')submitSearch()">
-        <button class="search-submit" onclick="submitSearch()">Search</button>
-      </div>
-      <div class="search-results" id="searchResults">
-        <div class="search-empty">Search across every edition the app holds — not just the one currently open.</div>
+      <!-- Search Archive, folded into Ask: a plain keyword lookup across
+           every loaded edition, for when a reader wants to find the raw
+           mentions of a term rather than ask a natural-language question. -->
+      <div class="search-container">
+        <h3 class="ask-search-heading">Or Search Every Edition by Keyword</h3>
+        <div class="search-input-row">
+          <input type="text" class="search-input" id="searchInput" placeholder="Search every loaded edition — e.g. &quot;Brent&quot;, &quot;PTP&quot;, &quot;Proton&quot;…" onkeydown="if(event.key==='Enter')submitSearch()">
+          <button class="search-submit" onclick="submitSearch()">Search</button>
+        </div>
+        <div class="search-results" id="searchResults">
+          <div class="search-empty">Search across every edition the app holds — not just the one currently open.</div>
+        </div>
       </div>
     </div>
   </section>
@@ -2429,20 +2492,97 @@ function buildShareUrl() {
   return window.location.origin + window.location.pathname + (qs ? '?' + qs : '');
 }
 
-async function copyShareLink() {
-  const url = buildShareUrl();
+function showShareStatus(msg) {
   // Feedback goes in the masthead's own #shareStatus, not the Report tab's
   // #readAloudStatus (that span only exists inside the Report tab-panel,
   // which is display:none on every other tab — so a click from Executive
   // Summary/Ask/etc. silently wrote the confirmation into a hidden element
   // and looked like the button did nothing).
   const el = document.getElementById('shareStatus');
-  const show = (msg) => {
-    if (!el) return;
-    el.textContent = msg;
-    clearTimeout(el._hideTimer);
-    el._hideTimer = setTimeout(() => { el.textContent = ''; }, 4000);
-  };
+  if (!el) return;
+  el.textContent = msg;
+  clearTimeout(el._hideTimer);
+  el._hideTimer = setTimeout(() => { el.textContent = ''; }, 4000);
+}
+
+function closeShareMenu() {
+  const menu = document.getElementById('shareMenu');
+  if (menu) menu.classList.remove('open');
+  document.removeEventListener('click', shareMenuOutsideClick, true);
+}
+
+function shareMenuOutsideClick(ev) {
+  const wrap = document.querySelector('.share-wrap');
+  if (wrap && !wrap.contains(ev.target)) closeShareMenu();
+}
+
+// Opens the Share dropdown (WhatsApp/Telegram/LinkedIn/Facebook/Email/Copy)
+// instead of only ever copying the link — so a reader can actually hand
+// the current edition/tab/sector straight to a messaging app, not just get
+// a clipboard write with no destination. A click anywhere outside the menu
+// closes it, same pattern as the export dropdown elsewhere on this page.
+function toggleShareMenu(ev) {
+  ev.stopPropagation();
+  const menu = document.getElementById('shareMenu');
+  if (!menu) return;
+  const willOpen = !menu.classList.contains('open');
+  closeShareMenu();
+  if (willOpen) {
+    menu.classList.add('open');
+    // Deferred so the click that opened the menu doesn't immediately
+    // trigger shareMenuOutsideClick via bubbling/capture on the same event.
+    setTimeout(() => document.addEventListener('click', shareMenuOutsideClick, true), 0);
+  }
+}
+
+// Shares the current edition/tab/sector view through the chosen channel.
+// WhatsApp/Telegram/LinkedIn/Facebook all open their own share-intent URL
+// in a new tab (the standard way to hand a link to an installed app or
+// its web counterpart without needing OAuth or an SDK); Email opens the
+// reader's mail client via mailto:; Copy keeps the original
+// clipboard-write behaviour. Every path shares the exact same URL
+// buildShareUrl() has always produced, so what gets shared is still
+// scoped to the edition/tab/sector actually on screen.
+function shareVia(channel) {
+  const url = buildShareUrl();
+  closeShareMenu();
+  const title = currentEdition
+    ? `Maida Vale — Weekly Brief, Week ${currentEdition.week} (${currentEdition.label || currentEdition.id})`
+    : 'Maida Vale — Weekly Brief';
+  const text = `${title}\n${url}`;
+  const openIntent = (href) => window.open(href, '_blank', 'noopener,noreferrer');
+
+  if (channel === 'whatsapp') {
+    openIntent(`https://wa.me/?text=${encodeURIComponent(text)}`);
+    trackActivity('share_link', `whatsapp:${url}`);
+    return;
+  }
+  if (channel === 'telegram') {
+    openIntent(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`);
+    trackActivity('share_link', `telegram:${url}`);
+    return;
+  }
+  if (channel === 'linkedin') {
+    openIntent(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`);
+    trackActivity('share_link', `linkedin:${url}`);
+    return;
+  }
+  if (channel === 'facebook') {
+    openIntent(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`);
+    trackActivity('share_link', `facebook:${url}`);
+    return;
+  }
+  if (channel === 'email') {
+    window.location.href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`;
+    trackActivity('share_link', `email:${url}`);
+    return;
+  }
+  copyShareLink();
+}
+
+async function copyShareLink() {
+  const url = buildShareUrl();
+  const show = showShareStatus;
   try {
     await navigator.clipboard.writeText(url);
     show('Link copied!');
@@ -2461,14 +2601,14 @@ function switchTab(tab, opts) {
   if (isReading) stopReadAloud();
   trackActivity('view_tab', tab);
   // setUrlState() only ever touches the keys it's given, so a `q` written
-  // while on the Search tab otherwise survives in the address bar after
-  // switching to any other tab (e.g. "...?tab=summary&q=PTP") even though
-  // nothing on a non-search tab reads or acts on it — the address bar then
-  // looks like a working, term-scoped link when copied or shared, but
-  // opening it highlights/searches nothing. Scrub it on every tab that
-  // isn't Search so the visible URL only ever carries state a page
-  // actually uses.
-  if (!opts || !opts.skipUrl) setUrlState({ tab, q: tab === 'search' ? undefined : null });
+  // while on the Ask tab (now also home to Search Archive) otherwise
+  // survives in the address bar after switching to any other tab (e.g.
+  // "...?tab=summary&q=PTP") even though nothing on a non-Ask tab reads or
+  // acts on it — the address bar then looks like a working, term-scoped
+  // link when copied or shared, but opening it highlights/searches
+  // nothing. Scrub it on every tab that isn't Ask so the visible URL only
+  // ever carries state a page actually uses.
+  if (!opts || !opts.skipUrl) setUrlState({ tab, q: tab === 'ask' ? undefined : null });
   if (tab === 'report') requestAnimationFrame(updateReadingProgress);
 }
 
@@ -2499,7 +2639,7 @@ async function applyUrlState(pushUrl) {
     renderReport();
   }
   switchTab(state.tab, { skipUrl: true });
-  if (state.tab === 'search' && state.q) {
+  if (state.tab === 'ask' && state.q) {
     document.getElementById('searchInput').value = state.q;
     runSearch(state.q);
   }
@@ -3098,7 +3238,7 @@ function drawSparkline(el) {
   `;
 }
 
-/* ---------- Search Archive (distinct from the Ask tab) ---------- */
+/* ---------- Search Archive (folded into the bottom of the Ask tab) ---------- */
 function submitSearch() {
   const q = document.getElementById('searchInput').value.trim();
   if (!q) return;
@@ -3288,7 +3428,7 @@ async function loadCurrentUser() {
     if (me.role === 'admin' && me.user) {
       el.innerHTML = `<span class="au-name">Signed in as <strong>${esc(me.user.name)}</strong> <span class="au-badge">Admin</span></span><a class="au-signout" href="/admin/access" title="Reader Access dashboard">Reader Access</a><a class="au-signout" href="/auth/reader-logout">Sign out</a>`;
     } else if (me.role === 'reader' && me.user) {
-      el.innerHTML = `<span class="au-name">Viewing as <strong>${esc(me.user.name)}</strong></span>`;
+      el.innerHTML = `<span class="au-name">Viewing as <strong>${esc(me.user.name)}</strong></span><a class="au-signout" href="/auth/reader-logout">Sign out</a>`;
     } else if (me.configured && me.user) {
       el.innerHTML = `<span class="au-name">Signed in as <strong>${esc(me.user.name || me.user.email)}</strong></span><a class="au-signout" href="/auth/logout">Sign out</a>`;
     } else {
