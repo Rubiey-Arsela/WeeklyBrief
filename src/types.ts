@@ -15,6 +15,10 @@ export type Bindings = {
   MS_REDIRECT_URI?: string
   MS_ALLOWED_DOMAIN?: string
   SESSION_SECRET?: string
+  // "Sign in with Arsela" (Arsela App Hub) — see src/arselaAuth.ts.
+  ARSELA_ISSUER?: string
+  ARSELA_CLIENT_ID?: string
+  ARSELA_CLIENT_SECRET?: string
 }
 
 export type AppEnv = { Bindings: Bindings }

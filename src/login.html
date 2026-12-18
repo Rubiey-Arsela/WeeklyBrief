@@ -311,7 +311,7 @@
 
       <div class="access-tabs">
         <button class="access-tab-btn active" id="tabBtnReader" onclick="switchAccessTab('reader')">Reader Access</button>
-        <button class="access-tab-btn" id="tabBtnMs" onclick="switchAccessTab('ms')">Staff (Microsoft)</button>
+        <button class="access-tab-btn" id="tabBtnMs" onclick="switchAccessTab('ms')">Staff</button>
       </div>
 
       <!-- ============ Reader Access panel (name + shared code) ============ -->
@@ -331,8 +331,17 @@
         </form>
       </div>
 
-      <!-- ============ Microsoft SSO panel (for Al Bukhary / Arsela staff) ============ -->
+      <!-- ============ Staff panel: Sign in with Arsela (App Hub); Microsoft only if configured ============ -->
       <div class="access-panel" id="panelMs">
+        <a href="/auth/arsela/start" class="ms-signin-btn" id="arselaSignInBtn">
+          <img src="/static/favicon-32.png" alt="" width="20" height="20" style="border-radius:4px">
+          Sign in with Arsela
+        </a>
+        <p class="rd-hint" id="arselaHint">Use your company email through the Arsela App Hub. If you are already signed in there, you go straight in.</p>
+        <div id="arselaUnconfigured" class="fallback-notice" style="display:none; margin-top:20px;">
+          Arsela sign-in has not been set up for this deployment yet. Contact your administrator.
+        </div>
+        <div id="msBlock" style="display:none; margin-top:20px;">
         <a href="/auth/login" class="ms-signin-btn" id="msSignInBtn">
           <svg width="20" height="20" viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg">
             <rect x="1" y="1" width="9" height="9" fill="#f25022"/>
@@ -346,6 +355,7 @@
         <div id="unconfiguredNotice" class="fallback-notice" style="display:none; margin-top:20px;">
           Microsoft sign-in has not been configured for this deployment yet.
           Contact your administrator to complete setup.
+        </div>
         </div>
       </div>
 
@@ -401,12 +411,14 @@
     document.getElementById('panelMs').classList.toggle('active', !isReader);
     document.getElementById('ledeText').textContent = isReader
       ? "Enter your name and the access code shared with you to open this week's brief."
-      : "Sign in with your organisation's Microsoft 365 account.";
-    // Only tell a visitor Microsoft sign-in isn't set up once they've
-    // actually asked for it by clicking this tab -- never on page load.
-    if (!isReader && window.__MS_CONFIGURED__ === false) {
-      document.getElementById('msSignInBtn').style.display = 'none';
-      document.getElementById('unconfiguredNotice').style.display = 'block';
+      : "Staff sign in with Arsela, using their company email.";
+    // Microsoft sign-in is offered only where it has been set up.
+    document.getElementById('msBlock').style.display = window.__MS_CONFIGURED__ === true ? '' : 'none';
+    // Only say Arsela sign-in isn't set up once a visitor opens this tab.
+    if (!isReader && window.__ARSELA_CONFIGURED__ === false) {
+      document.getElementById('arselaSignInBtn').style.display = 'none';
+      document.getElementById('arselaHint').style.display = 'none';
+      document.getElementById('arselaUnconfigured').style.display = 'block';
     }
   }
 
@@ -454,6 +466,10 @@
         auth_failed: 'Sign-in failed. Please try again.',
         not_configured: 'Microsoft sign-in has not been configured for this deployment yet.',
         reader_revoked: 'Your reader access was revoked or the access code was changed. Please re-enter the current code.',
+        arsela_no_access: 'Your Arsela account does not have access to the Weekly Brief. Ask an Arsela App Hub administrator for access.',
+        arsela_expired: 'That sign-in took too long or was already used. Please try again.',
+        arsela_failed: 'Arsela sign-in did not finish. Please try again.',
+        arsela_not_configured: 'Arsela sign-in has not been set up for this deployment yet.',
       };
       banner.textContent = messages[err] || 'Sign-in failed. Please try again.';
       banner.style.display = 'block';
@@ -463,6 +479,9 @@
       }
       if (err === 'reader_revoked') {
         switchAccessTab('reader');
+      }
+      if (err.indexOf('arsela_') === 0) {
+        switchAccessTab('ms');
       }
     }
   })();

@@ -374,8 +374,8 @@ async function loadReaders() {
     else statusBadge = '<span class="badge active">Active</span>';
     const adminBadge = r.role === 'admin' ? ' <span class="badge admin">Admin</span>' : '';
     return `
-      <tr class="clickable" onclick="openActivity('${r.id}','${esc(r.name)}')">
-        <td><strong>${esc(r.name)}</strong>${adminBadge}</td>
+      <tr class="clickable" data-id="${esc(r.id)}" data-name="${esc(r.name)}" onclick="openActivity(this.dataset.id, this.dataset.name)">
+        <td><strong>${esc(r.name)}</strong>${adminBadge}${r.source === 'arsela' ? `<div style="font-size:12px;color:#64748b">Arsela sign-in · ${esc(r.email || '')}</div>` : ''}</td>
         <td>${statusBadge}</td>
         <td>${timeAgo(r.first_seen)}</td>
         <td>${timeAgo(r.last_seen)}</td>

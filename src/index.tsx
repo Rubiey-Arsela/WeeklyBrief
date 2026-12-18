@@ -21,6 +21,7 @@ import {
   checkAdminPassword, changeAdminPassword, signAdminSession, verifyAdminSession,
   getAdminCookie, buildAdminSetCookie, buildAdminClearCookie,
 } from './adminAuth'
+import { arselaAuth, isArselaConfigured } from './arselaAuth'
 // The original static/index.html frontend, imported verbatim as a raw
 // string at build time and served unchanged — see src/frontend.html.
 // @ts-ignore - vite raw import
@@ -91,13 +92,17 @@ app.use('*', async (c, next) => {
   return c.redirect(wasRevoked ? '/login?error=reader_revoked' : '/login')
 })
 
+// "Sign in with Arsela" (Arsela App Hub) for staff — see src/arselaAuth.ts.
+// Lives under /auth/, which the gate below always lets through.
+app.route('/auth/arsela', arselaAuth)
+
 app.get('/login', (c) => {
   // Tell the client, quietly, whether Microsoft SSO is set up -- no redirect,
   // no banner on arrival. The page only surfaces this if someone actually
   // clicks the Staff (Microsoft) tab (see login.html's switchAccessTab()).
   // Reader Access is this deployment's primary, always-configured path, so
   // the first thing a visitor sees must never be an error banner.
-  const flag = `<script>window.__MS_CONFIGURED__ = ${isAuthConfigured(c.env) ? 'true' : 'false'};</script>`
+  const flag = `<script>window.__MS_CONFIGURED__ = ${isAuthConfigured(c.env) ? 'true' : 'false'}; window.__ARSELA_CONFIGURED__ = ${isArselaConfigured(c.env) ? 'true' : 'false'};</script>`
   return c.html((loginHtml as string).replace('</head>', `${flag}</head>`))
 })
 
@@ -318,14 +323,14 @@ app.post('/api/admin/change-password', async (c) => {
 app.get('/api/admin/readers', async (c) => {
   if (!(await isAdminRequest(c))) return c.json({ ok: false, error: 'unauthorised' }, 401)
   const rows = await c.env.DB.prepare(
-    `SELECT id, name, first_seen, last_seen, visit_count, revoked, code_version, role
+    `SELECT id, name, first_seen, last_seen, visit_count, revoked, code_version, role, source, email
      FROM reader_sessions ORDER BY last_seen DESC`,
   ).all()
   const { version: currentVersion } = await getReaderCode(c.env.DB)
   const adminVersion = await getAdminCodeVersion(c.env.DB)
   const readers = (rows.results || []).map((r: any) => ({
     ...r,
-    active: !r.revoked && r.code_version === (r.role === 'admin' ? adminVersion : currentVersion),
+    active: !r.revoked && (r.source === 'arsela' || r.code_version === (r.role === 'admin' ? adminVersion : currentVersion)),
   }))
   return c.json({ ok: true, readers, current_code_version: currentVersion })
 })

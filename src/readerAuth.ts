@@ -31,6 +31,14 @@ export interface ReaderSession {
   code_version: number
   revoked: number
   role: 'reader' | 'admin'
+  source: 'code' | 'arsela'
+  email: string
+}
+
+/** Emails (app_settings.arsela_editor_emails, comma-separated) whose Arsela sign-in gets editor access. */
+export async function isArselaEditor(db: D1Database, email: string): Promise<boolean> {
+  const list = (await getSetting(db, 'arsela_editor_emails', '')).split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+  return !!email && list.includes(email.trim().toLowerCase())
 }
 
 async function getSetting(db: D1Database, key: string, fallback: string): Promise<string> {
@@ -92,9 +100,15 @@ export function buildReaderClearCookie(): string {
 export async function verifyReaderSession(db: D1Database, sessionId: string | undefined): Promise<ReaderSession | null> {
   if (!sessionId) return null
   const row = await db.prepare(
-    'SELECT id, name, code_version, revoked, role FROM reader_sessions WHERE id = ?',
+    'SELECT id, name, code_version, revoked, role, source, email FROM reader_sessions WHERE id = ?',
   ).bind(sessionId).first<ReaderSession>()
   if (!row || row.revoked) return null
+  // "Sign in with Arsela" sessions: the App Hub already checked the person,
+  // so they don't depend on the shared code. Editor access follows the
+  // current editor list, so removing someone from it takes effect at once.
+  if (row.source === 'arsela') {
+    return { ...row, role: (await isArselaEditor(db, row.email)) ? 'admin' : 'reader' }
+  }
   // An admin-elevated session is tied to the personal admin code's own
   // version counter, not the shared reader code's — rotating the
   // WhatsApp-group code must not log Rubiey out, and rotating her
@@ -119,13 +133,14 @@ export async function createReaderSession(
   name: string,
   userAgent: string,
   role: 'reader' | 'admin' = 'reader',
+  arsela?: { email: string },
 ): Promise<{ id: string; days: number; role: 'reader' | 'admin' }> {
   const id = crypto.randomUUID()
-  const version = role === 'admin' ? await getAdminCodeVersion(db) : (await getReaderCode(db)).version
+  const version = arsela ? 0 : role === 'admin' ? await getAdminCodeVersion(db) : (await getReaderCode(db)).version
   const days = await getSessionDays(db)
   await db.prepare(
-    `INSERT INTO reader_sessions (id, name, code_version, user_agent, role) VALUES (?,?,?,?,?)`,
-  ).bind(id, name.trim().slice(0, 120), version, userAgent.slice(0, 300), role).run()
+    `INSERT INTO reader_sessions (id, name, code_version, user_agent, role, source, email) VALUES (?,?,?,?,?,?,?)`,
+  ).bind(id, name.trim().slice(0, 120), version, userAgent.slice(0, 300), role, arsela ? 'arsela' : 'code', arsela?.email ?? '').run()
   return { id, days, role }
 }
 

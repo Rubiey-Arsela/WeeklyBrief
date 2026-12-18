@@ -1,5 +1,16 @@
 # Maida Vale — Weekly Brief
 
+## Staff sign-in: "Sign in with Arsela" (18 Dec 2026)
+
+The sign-in page's **Staff** tab signs people in through the Arsela App Hub, which only lets through people allowed to open the Weekly Brief. Reader Access (name + shared code) is unchanged.
+
+- An Arsela sign-in creates a reader session with the person's email (`src/arselaAuth.ts`). The Reader Access dashboard lists it and can revoke it. Rotating the shared code does not sign Arsela staff out.
+- It is view-only unless the email is in `app_settings.arsela_editor_emails` (comma-separated). Listed people get editor and dashboard access, and lose it as soon as they are removed from the list.
+- Microsoft sign-in only shows if its secrets are set.
+- Settings: `ARSELA_CLIENT_ID` and `ARSELA_CLIENT_SECRET` (secrets). `ARSELA_ISSUER` defaults to `https://arsela-app-hub.arsela.workers.dev`.
+- The App Hub's Weekly Brief card opens `/auth/arsela/start`.
+
+
 ## Project Overview
 - **Name**: Weekly Brief (Maida Vale)
 - **Goal**: Interactive weekly industry brief for Al Bukhary Group — report viewer, sourced Q&A ("Ask"), cross-edition trends, a Pulse indicator table, sticky notes for reviewer feedback, and PDF/Word export. Originally a Flask + JSON-file prototype; ported to Hono + Cloudflare D1/R2 for edge deployment.
