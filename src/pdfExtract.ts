@@ -239,7 +239,7 @@ export async function extractEdition(
   pdfBuf: ArrayBuffer,
   apiKey: string,
   baseUrl = 'https://api.openai.com/v1',
-  model = 'gpt-5-mini',
+  model = 'gpt-5.4-mini',
 ): Promise<ExtractedEdition> {
   // pdf.js (via unpdf) detaches/transfers the underlying ArrayBuffer while
   // parsing it — pass a copy so the caller's original `pdfBuf` (which also

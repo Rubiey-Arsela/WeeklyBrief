@@ -198,8 +198,11 @@ async function isStaffRequest(c: any): Promise<boolean> {
 app.post('/api/reader-access', async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const name = (body.name || '').trim()
+  const email = (body.email || '').trim()
   const code = (body.code || '').trim()
   if (!name) return c.json({ ok: false, error: 'Please enter your name.' }, 400)
+  if (!email) return c.json({ ok: false, error: 'Please enter your email address.' }, 400)
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return c.json({ ok: false, error: 'Please enter a valid email address.' }, 400)
   if (!code) return c.json({ ok: false, error: 'Please enter the access code.' }, 400)
 
   // Personal admin elevation: the exact name + a private code (distinct
@@ -210,7 +213,7 @@ app.post('/api/reader-access', async (c) => {
   // separate personal code to also match.
   if (await checkPersonalAdmin(c.env.DB, name, code)) {
     const ua = c.req.header('User-Agent') || ''
-    const { id, days } = await createReaderSession(c.env.DB, name, ua, 'admin')
+    const { id, days } = await createReaderSession(c.env.DB, name, ua, 'admin', email)
     c.header('Set-Cookie', buildReaderSetCookie(id, days))
     return c.json({ ok: true, role: 'admin' })
   }
@@ -221,7 +224,7 @@ app.post('/api/reader-access', async (c) => {
   }
 
   const ua = c.req.header('User-Agent') || ''
-  const { id, days } = await createReaderSession(c.env.DB, name, ua)
+  const { id, days } = await createReaderSession(c.env.DB, name, ua, 'reader', email)
   c.header('Set-Cookie', buildReaderSetCookie(id, days))
   return c.json({ ok: true, role: 'reader' })
 })

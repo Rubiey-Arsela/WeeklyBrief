@@ -323,6 +323,10 @@
             <input type="text" id="readerName" name="name" placeholder="e.g. Datin Aminah" autocomplete="name" required maxlength="80">
           </div>
           <div class="rd-field">
+            <label for="readerEmail">Your email</label>
+            <input type="email" id="readerEmail" name="email" placeholder="e.g. aminah@albukhary.com" autocomplete="email" required maxlength="160">
+          </div>
+          <div class="rd-field">
             <label for="readerCode">Access code</label>
             <input type="text" id="readerCode" name="code" placeholder="Enter the code shared with you" inputmode="numeric" autocomplete="one-time-code" required maxlength="12">
           </div>
@@ -416,15 +420,16 @@
     const errEl = document.getElementById('readerError');
     errEl.style.display = 'none';
     const name = document.getElementById('readerName').value.trim();
+    const email = document.getElementById('readerEmail').value.trim();
     const code = document.getElementById('readerCode').value.trim();
-    if (!name || !code) return;
+    if (!name || !email || !code) return;
     btn.disabled = true;
     btn.textContent = 'Checking…';
     try {
       const resp = await fetch('/api/reader-access', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, code }),
+        body: JSON.stringify({ name, email, code }),
       });
       const data = await resp.json();
       if (data.ok) {

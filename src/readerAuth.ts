@@ -119,13 +119,14 @@ export async function createReaderSession(
   name: string,
   userAgent: string,
   role: 'reader' | 'admin' = 'reader',
+  email: string = '',
 ): Promise<{ id: string; days: number; role: 'reader' | 'admin' }> {
   const id = crypto.randomUUID()
   const version = role === 'admin' ? await getAdminCodeVersion(db) : (await getReaderCode(db)).version
   const days = await getSessionDays(db)
   await db.prepare(
-    `INSERT INTO reader_sessions (id, name, code_version, user_agent, role) VALUES (?,?,?,?,?)`,
-  ).bind(id, name.trim().slice(0, 120), version, userAgent.slice(0, 300), role).run()
+    `INSERT INTO reader_sessions (id, name, email, code_version, user_agent, role) VALUES (?,?,?,?,?,?)`,
+  ).bind(id, name.trim().slice(0, 120), email.trim().slice(0, 160), version, userAgent.slice(0, 300), role).run()
   return { id, days, role }
 }
 
